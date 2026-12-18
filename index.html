@@ -65,6 +65,12 @@ button.secondary{background:#e8eef5;color:#193b5b}button.green{background:var(--
 <option value="upazila">উপজেলা</option>
 <option value="postcode">পোস্টকোড</option>
 </select>
+<div class="grid">
+<label for="wardFilter">ওয়ার্ড নির্বাচন
+<select id="wardFilter"><option value="">সব ওয়ার্ড</option></select></label>
+<label for="genderFilter">লিঙ্গ নির্বাচন
+<select id="genderFilter"><option value="">নারী ও পুরুষ</option><option value="male">পুরুষ</option><option value="female">নারী</option></select></label>
+</div>
 <input id="query" placeholder="নাম / ভোটার নম্বর / ঠিকানা লিখুন..." autocomplete="off">
 <div class="row"><button id="searchBtn">সার্চ করুন</button><button class="secondary" id="clearBtn">মুছুন</button></div>
 </section>
@@ -88,9 +94,9 @@ const DB='voter_json_search_db', STORE='records', META='voter_json_meta_v1';
 const enc=new TextEncoder(),dec=new TextDecoder();
 let db=null,key=null,records=[],hits=[];
 const FIELDS=[
- ['serial_no','ক্রমিক নম্বর'],['voter_no','ভোটার নম্বর'],['name','নাম'],
+ ['serial_no','ক্রমিক নম্বর'],['voter_no','ভোটার নম্বর'],['name','নাম'],['gender','লিঙ্গ'],
  ['father_name','পিতার নাম'],['mother_name','মাতার নাম'],['occupation','পেশা'],
- ['birth_date','জন্ম তারিখ'],['gender','লিঙ্গ'],['ward_no','ওয়ার্ড নম্বর'],
+ ['birth_date','জন্ম তারিখ'],['ward_no','ওয়ার্ড নম্বর'],
  ['postcode','পোস্টকোড'],['post_office','ডাকঘর'],['address','ঠিকানা'],
  ['area_code','এলাকা কোড'],['upazila','উপজেলা'],['file','ফাইল']
 ];
@@ -124,15 +130,32 @@ function render(){let box=$('results');box.replaceChildren();$('resultCount').te
 function copyText(s){if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(s).then(()=>alert('কপি হয়েছে।')).catch(()=>fallbackCopy(s))}else fallbackCopy(s)}
 function fallbackCopy(s){let t=document.createElement('textarea');t.value=s;document.body.append(t);t.select();try{document.execCommand('copy');alert('কপি হয়েছে।')}catch(e){alert('কপি করা যায়নি।')}t.remove()}
 function printOne(card){document.querySelectorAll('.print-target').forEach(x=>x.classList.remove('print-target'));card.classList.add('print-target');document.body.classList.add('print-one');window.print();document.body.classList.remove('print-one');card.classList.remove('print-target')}
-function search(){let q=norm($('query').value),field=$('searchField').value;if(!q){hits=[];render();$('resultCount').textContent='সার্চ করার জন্য কিছু লিখুন।';return}
- hits=records.filter(r=>{if(field!=='all')return norm(r[field]).includes(q);return Object.values(r).some(v=>norm(typeof v==='object'?JSON.stringify(v):v).includes(q))});
+function genderNorm(v){
+ let s=norm(v);
+ if(['পুরুষ','male','ম','ছেলে','man'].includes(s))return 'male';
+ if(['নারী','মহিলা','female','ফ','মেয়ে','woman'].includes(s))return 'female';
+ return s;
+}
+function populateWardFilter(){
+ let sel=$('wardFilter'),old=sel.value,wards=[...new Set(records.map(r=>String(r.ward_no??'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'bn'));
+ sel.replaceChildren(new Option('সব ওয়ার্ড',''));
+ wards.forEach(w=>sel.add(new Option('ওয়ার্ড '+w,w)));
+ if(wards.includes(old))sel.value=old;
+}
+function search(){let q=norm($('query').value),field=$('searchField').value,ward=$('wardFilter').value,gender=$('genderFilter').value;if(!q){hits=[];render();$('resultCount').textContent='সার্চ করার জন্য কিছু লিখুন।';return}
+ hits=records.filter(r=>{
+  let textMatch=!q||(field!=='all'?norm(r[field]).includes(q):Object.values(r).some(v=>norm(typeof v==='object'?JSON.stringify(v):v).includes(q)));
+  let wardMatch=!ward||String(r.ward_no??'').trim()===ward;
+  let genderMatch=!gender||genderNorm(r.gender)===gender;
+  return textMatch&&wardMatch&&genderMatch;
+ });
  render();
 }
 $('unlockBtn').onclick=async()=>{let pass=$('password').value;if(pass.length<8){$('lockMsg').textContent='কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড দিন।';return}
  try{db=await openDB();let meta=JSON.parse(localStorage.getItem(META)||'null');
  if(!meta){let salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pass,salt);let iv=crypto.getRandomValues(new Uint8Array(12));let verifier=await encrypt({check:'VIS-JSON-SEARCH'});localStorage.setItem(META,JSON.stringify({salt:b64(salt),verifier}));}
  else{key=await derive(pass,unb64(meta.salt));let v=await decrypt(meta.verifier);if(v.check!=='VIS-JSON-SEARCH')throw Error('wrong')}
- await loadRecords();$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('importStatus').textContent=`সংরক্ষিত রেকর্ড: ${records.length.toLocaleString('bn-BD')}`;$('resultCount').textContent=records.length?'সার্চ করার জন্য লিখুন।':'প্রথমে JSON আপলোড করুন।';
+ await loadRecords();populateWardFilter();$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('importStatus').textContent=`সংরক্ষিত রেকর্ড: ${records.length.toLocaleString('bn-BD')}`;$('resultCount').textContent=records.length?'সার্চ করার জন্য লিখুন।':'প্রথমে JSON আপলোড করুন।';
  }catch(e){key=null;$('lockMsg').textContent='পাসওয়ার্ড ভুল অথবা ডেটা পড়া যাচ্ছে না।'}}
 $('importJson').onclick=async()=>{let f=$('jsonFile').files[0];if(!f){alert('প্রথমে JSON ফাইল নির্বাচন করুন।');return}
  try{let parsed=JSON.parse(await f.text());let arr=Array.isArray(parsed)?parsed:(Array.isArray(parsed.records)?parsed.records:(Array.isArray(parsed.data)?parsed.data:null));if(!arr)throw Error('JSON-এর ভেতরে রেকর্ডের Array পাওয়া যায়নি।');
@@ -140,10 +163,10 @@ $('importJson').onclick=async()=>{let f=$('jsonFile').files[0];if(!f){alert('প
  if(!confirm(`ফাইলে ${arr.length}টি রেকর্ড পাওয়া গেছে। আগের ডেটা মুছে এই JSON-এর রেকর্ড সংরক্ষণ করবেন?`))return;
  $('importStatus').textContent='তথ্য এনক্রিপ্ট করে সংরক্ষণ হচ্ছে...';let encrypted=[];
  for(let i=0;i<arr.length;i++){encrypted.push({blob:await encrypt(arr[i])});if(i%100===0)$('importStatus').textContent=`প্রসেস হচ্ছে: ${i.toLocaleString('bn-BD')} / ${arr.length.toLocaleString('bn-BD')}`;}
- await clearRows();await addRows(encrypted);await loadRecords();hits=[];render();$('importStatus').textContent=`সফলভাবে ${records.length.toLocaleString('bn-BD')}টি রেকর্ড সংরক্ষিত হয়েছে। এখন সার্চ করুন।`;alert('JSON আপলোড সম্পন্ন হয়েছে।');
+ await clearRows();await addRows(encrypted);await loadRecords();populateWardFilter();hits=[];render();$('importStatus').textContent=`সফলভাবে ${records.length.toLocaleString('bn-BD')}টি রেকর্ড সংরক্ষিত হয়েছে। এখন সার্চ করুন।`;alert('JSON আপলোড সম্পন্ন হয়েছে।');
  }catch(e){$('importStatus').textContent='সমস্যা: '+e.message;alert('JSON আপলোড হয়নি: '+e.message)}};
 $('searchBtn').onclick=search;$('query').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
-$('clearBtn').onclick=()=>{$('query').value='';hits=[];render();$('resultCount').textContent='সার্চ করার জন্য লিখুন।'};
+$('clearBtn').onclick=()=>{$('query').value='';$('wardFilter').value='';$('genderFilter').value='';hits=[];render();$('resultCount').textContent='সার্চ করার জন্য লিখুন।'};
 $('copyAll').onclick=()=>{if(!hits.length){alert('কপি করার মতো ফলাফল নেই।');return}copyText(hits.map(recordText).join('\n\n--------------------\n\n'))};
 $('pdfAll').onclick=()=>{if(!hits.length){alert('PDF করার মতো ফলাফল নেই।');return}window.print()};
 $('backupJson').onclick=async()=>{let rows=await allRows();let blob=new Blob([JSON.stringify({format:'VIS-JSON-ENC-1',records:rows})],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='voter-encrypted-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
