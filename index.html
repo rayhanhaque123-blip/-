@@ -34,17 +34,10 @@ button.secondary{background:#e8eef5;color:#193b5b}button.green{background:var(--
 <body>
 <header><h1>Voter Information System</h1><p>JSON আপলোড • দ্রুত অনুসন্ধান • PDF ও কপি • অফলাইন</p></header>
 <main>
-<section id="lock" class="card">
-<h2>পাসওয়ার্ড</h2>
-<p class="muted" id="lockHelp">প্রথমবার কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড তৈরি করুন। পরেরবার একই পাসওয়ার্ড দিয়ে খুলবেন।</p>
-<label for="password">পাসওয়ার্ড</label><input id="password" type="password" autocomplete="current-password" placeholder="কমপক্ষে ৮ অক্ষর">
-<button id="unlockBtn">অ্যাপ চালু করুন</button><p id="lockMsg" class="hint"></p>
-</section>
-
 <div id="app" class="hidden">
 <section class="card upload-card">
 <h2>১. JSON ফাইল আপলোড</h2>
-<p class="muted">আপনার voters_result.json ফাইল নির্বাচন করুন। তথ্য এই Chrome-এর ফোনে এনক্রিপ্ট করে রাখা হবে; সার্ভারে পাঠানো হবে না।</p>
+<p class="muted">আপনার voters_result.json ফাইল নির্বাচন করুন। তথ্য এই Chrome-এর ফোনে লোকালভাবে রাখা হবে; সার্ভারে পাঠানো হবে না।</p>
 <input id="jsonFile" type="file" accept=".json,application/json">
 <div class="row"><button id="importJson">JSON আপলোড ও সংরক্ষণ</button><button class="secondary" id="backupJson">এনক্রিপ্টেড ব্যাকআপ</button></div>
 <p id="importStatus" class="status">এখনো কোনো JSON আপলোড করা হয়নি।</p>
@@ -77,22 +70,20 @@ button.secondary{background:#e8eef5;color:#193b5b}button.green{background:var(--
 
 <section class="card">
 <div class="topline"><div><h2>৩. সার্চ ফলাফল</h2><p id="resultCount" class="hint">প্রথমে JSON আপলোড করুন।</p></div>
-<div class="row no-print" style="flex:0 1 390px"><button class="green" id="copyAll">সব ফলাফল কপি</button><button id="pdfAll">সব ফলাফল PDF</button></div></div>
+<div class="row no-print" style="flex:0 1 390px"><button class="green" id="copyAll">সব ফলাফল কপি</button><button id="pdfAll">সব ফলাফল PDF</button><button class="green" id="shareAll">সব ফলাফল টেক্সট শেয়ার</button></div></div>
 <div id="results"></div>
 </section>
 <section class="card no-print">
-<button class="secondary" id="lockBtn">লক করুন</button>
 <button class="secondary" id="clearDataBtn">এই ডিভাইসের ডেটা মুছুন</button>
-<p class="hint">নিয়মিত এনক্রিপ্টেড ব্যাকআপ রাখুন। Chrome-এর Site Data মুছে ফেললে ডেটা হারাতে পারে।</p>
+<p class="hint">ব্যাকআপ JSON ফাইল নিরাপদে রাখুন। Chrome-এর Site Data মুছে ফেললে ডেটা হারাতে পারে।</p>
 </section>
 </div>
 </main>
 <script>
 'use strict';
 const $=id=>document.getElementById(id);
-const DB='voter_json_search_db', STORE='records', META='voter_json_meta_v1';
-const enc=new TextEncoder(),dec=new TextDecoder();
-let db=null,key=null,records=[],hits=[];
+const DB='voter_json_search_db', STORE='records';
+let db=null,records=[],hits=[];
 const FIELDS=[
  ['serial_no','ক্রমিক নম্বর'],['voter_no','ভোটার নম্বর'],['name','নাম'],['gender','লিঙ্গ'],
  ['father_name','পিতার নাম'],['mother_name','মাতার নাম'],['occupation','পেশা'],
@@ -105,12 +96,7 @@ function request(req){return new Promise((resolve,reject)=>{req.onsuccess=()=>re
 function allRows(){return request(db.transaction(STORE,'readonly').objectStore(STORE).getAll())}
 function clearRows(){return new Promise((resolve,reject)=>{let t=db.transaction(STORE,'readwrite');t.objectStore(STORE).clear();t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
 function addRows(rows){return new Promise((resolve,reject)=>{let t=db.transaction(STORE,'readwrite'),s=t.objectStore(STORE);rows.forEach(x=>s.add(x));t.oncomplete=resolve;t.onerror=()=>reject(t.error)})}
-const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b)));
-const unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-async function derive(pass,salt){let m=await crypto.subtle.importKey('raw',enc.encode(pass),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:250000,hash:'SHA-256'},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
-async function encrypt(obj){let iv=crypto.getRandomValues(new Uint8Array(12));let data=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,enc.encode(JSON.stringify(obj)));return {iv:b64(iv),data:b64(data)}}
-async function decrypt(blob){let data=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(blob.iv)},key,unb64(blob.data));return JSON.parse(dec.decode(data))}
-async function loadRecords(){let rows=await allRows();records=[];for(let row of rows){try{records.push({...await decrypt(row.blob),_id:row.id})}catch(e){throw Error('সংরক্ষিত ডেটা খোলা যাচ্ছে না। পাসওয়ার্ড বা ডেটা যাচাই করুন।')}}}
+async function loadRecords(){let rows=await allRows();records=rows.map(row=>({...row,_id:row.id}));}
 function norm(v){return String(v??'').toLocaleLowerCase('bn').normalize('NFKC').replace(/\s+/g,' ').trim()}
 function displayValue(v){if(v===null||v===undefined||v==='')return '—';if(typeof v==='object')return JSON.stringify(v);return String(v)}
 function recordText(r){return FIELDS.map(([k,label])=>label+': '+displayValue(r[k])).join('\n')}
@@ -124,9 +110,11 @@ function render(){let box=$('results');box.replaceChildren();$('resultCount').te
  let actions=document.createElement('div');actions.className='actions no-print';
  let copy=document.createElement('button');copy.className='secondary';copy.textContent='এই তথ্য কপি';copy.onclick=()=>copyText(recordText(r));
  let pdf=document.createElement('button');pdf.textContent='এই তথ্য PDF';pdf.onclick=()=>printOne(card);
- actions.append(copy,pdf);card.append(actions);box.append(card);
+ let share=document.createElement('button');share.className='green';share.textContent='টেক্সট শেয়ার';share.onclick=()=>shareText(recordText(r));
+ actions.append(copy,pdf,share);card.append(actions);box.append(card);
  });
 }
+async function shareText(s){if(navigator.share){try{await navigator.share({title:'ভোটার তথ্য',text:s});}catch(e){if(e.name!=='AbortError')alert('শেয়ার করা যায়নি: '+e.message)}}else{copyText(s);alert('এই ব্রাউজারে সরাসরি শেয়ার নেই। তথ্য কপি হয়েছে—এখন যে অ্যাপে পাঠাবেন সেখানে পেস্ট করুন।')}}
 function copyText(s){if(navigator.clipboard&&window.isSecureContext){navigator.clipboard.writeText(s).then(()=>alert('কপি হয়েছে।')).catch(()=>fallbackCopy(s))}else fallbackCopy(s)}
 function fallbackCopy(s){let t=document.createElement('textarea');t.value=s;document.body.append(t);t.select();try{document.execCommand('copy');alert('কপি হয়েছে।')}catch(e){alert('কপি করা যায়নি।')}t.remove()}
 function printOne(card){document.querySelectorAll('.print-target').forEach(x=>x.classList.remove('print-target'));card.classList.add('print-target');document.body.classList.add('print-one');window.print();document.body.classList.remove('print-one');card.classList.remove('print-target')}
@@ -151,26 +139,21 @@ function search(){let q=norm($('query').value),field=$('searchField').value,ward
  });
  render();
 }
-$('unlockBtn').onclick=async()=>{let pass=$('password').value;if(pass.length<8){$('lockMsg').textContent='কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড দিন।';return}
- try{db=await openDB();let meta=JSON.parse(localStorage.getItem(META)||'null');
- if(!meta){let salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pass,salt);let iv=crypto.getRandomValues(new Uint8Array(12));let verifier=await encrypt({check:'VIS-JSON-SEARCH'});localStorage.setItem(META,JSON.stringify({salt:b64(salt),verifier}));}
- else{key=await derive(pass,unb64(meta.salt));let v=await decrypt(meta.verifier);if(v.check!=='VIS-JSON-SEARCH')throw Error('wrong')}
- await loadRecords();populateWardFilter();$('lock').classList.add('hidden');$('app').classList.remove('hidden');$('importStatus').textContent=`সংরক্ষিত রেকর্ড: ${records.length.toLocaleString('bn-BD')}`;$('resultCount').textContent=records.length?'সার্চ করার জন্য লিখুন।':'প্রথমে JSON আপলোড করুন।';
- }catch(e){key=null;$('lockMsg').textContent='পাসওয়ার্ড ভুল অথবা ডেটা পড়া যাচ্ছে না।'}}
+db=openDB();
+db.then(async d=>{db=d;await loadRecords();populateWardFilter();$('importStatus').textContent=`সংরক্ষিত রেকর্ড: ${records.length.toLocaleString('bn-BD')}`;$('resultCount').textContent=records.length?'সার্চ করার জন্য লিখুন।':'প্রথমে JSON আপলোড করুন。'}).catch(e=>alert('ডেটা লোড হয়নি: '+e.message));
 $('importJson').onclick=async()=>{let f=$('jsonFile').files[0];if(!f){alert('প্রথমে JSON ফাইল নির্বাচন করুন।');return}
  try{let parsed=JSON.parse(await f.text());let arr=Array.isArray(parsed)?parsed:(Array.isArray(parsed.records)?parsed.records:(Array.isArray(parsed.data)?parsed.data:null));if(!arr)throw Error('JSON-এর ভেতরে রেকর্ডের Array পাওয়া যায়নি।');
  if(!arr.length)throw Error('JSON ফাইলে কোনো রেকর্ড নেই।');
  if(!confirm(`ফাইলে ${arr.length}টি রেকর্ড পাওয়া গেছে। আগের ডেটা মুছে এই JSON-এর রেকর্ড সংরক্ষণ করবেন?`))return;
- $('importStatus').textContent='তথ্য এনক্রিপ্ট করে সংরক্ষণ হচ্ছে...';let encrypted=[];
- for(let i=0;i<arr.length;i++){encrypted.push({blob:await encrypt(arr[i])});if(i%100===0)$('importStatus').textContent=`প্রসেস হচ্ছে: ${i.toLocaleString('bn-BD')} / ${arr.length.toLocaleString('bn-BD')}`;}
- await clearRows();await addRows(encrypted);await loadRecords();populateWardFilter();hits=[];render();$('importStatus').textContent=`সফলভাবে ${records.length.toLocaleString('bn-BD')}টি রেকর্ড সংরক্ষিত হয়েছে। এখন সার্চ করুন।`;alert('JSON আপলোড সম্পন্ন হয়েছে।');
+ $('importStatus').textContent='তথ্য সংরক্ষণ হচ্ছে...';
+ await clearRows();await addRows(arr);await loadRecords();populateWardFilter();hits=[];render();$('importStatus').textContent=`সফলভাবে ${records.length.toLocaleString('bn-BD')}টি রেকর্ড সংরক্ষিত হয়েছে। এখন সার্চ করুন।`;alert('JSON আপলোড সম্পন্ন হয়েছে।');
  }catch(e){$('importStatus').textContent='সমস্যা: '+e.message;alert('JSON আপলোড হয়নি: '+e.message)}};
 $('searchBtn').onclick=search;$('query').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 $('clearBtn').onclick=()=>{$('query').value='';$('wardFilter').value='';$('genderFilter').value='';hits=[];render();$('resultCount').textContent='সার্চ করার জন্য লিখুন।'};
+$('shareAll').onclick=()=>{if(!hits.length){alert('শেয়ার করার মতো ফলাফল নেই।');return}shareText(hits.map(recordText).join('\n\n--------------------\n\n'))};
 $('copyAll').onclick=()=>{if(!hits.length){alert('কপি করার মতো ফলাফল নেই।');return}copyText(hits.map(recordText).join('\n\n--------------------\n\n'))};
 $('pdfAll').onclick=()=>{if(!hits.length){alert('PDF করার মতো ফলাফল নেই।');return}window.print()};
-$('backupJson').onclick=async()=>{let rows=await allRows();let blob=new Blob([JSON.stringify({format:'VIS-JSON-ENC-1',records:rows})],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='voter-encrypted-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
-$('lockBtn').onclick=()=>{key=null;records=[];hits=[];$('app').classList.add('hidden');$('lock').classList.remove('hidden');$('password').value=''};
+$('backupJson').onclick=async()=>{let rows=await allRows();let blob=new Blob([JSON.stringify({format:'VIS-JSON-1',records:rows})],{type:'application/json'});let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='voter-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500)};
 $('clearDataBtn').onclick=async()=>{if(!confirm('এই ডিভাইসের সব ভোটার ডেটা মুছে ফেলবেন? আগে ব্যাকআপ নিন।'))return;await clearRows();records=[];hits=[];render();$('importStatus').textContent='সব ডেটা মুছে ফেলা হয়েছে।'};
 if('serviceWorker'in navigator&&location.protocol==='https:'){addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.warn))}
 </script>
